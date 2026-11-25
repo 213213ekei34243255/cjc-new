@@ -15,6 +15,26 @@ def test_fee_answer_is_deterministic_and_never_touches_a_model(fake):
     assert not fake.gemini_calls and not fake.llama_calls
 
 
+def test_hod_answers_come_from_memory_not_a_model(fake):
+    r = ask("Who is the HOD of Chemistry?")
+    assert "Sherlin Kennedy" in r.answer and r.intent == "leadership"
+    assert "S Priya" in ask("who is the head of department for computer science").answer
+    assert "Nagarathna L" in ask("kannada hod name").answer
+    everyone = ask("list all the HODs").answer
+    for name in ("S Priya", "Glory Deepa Dominic", "G Shubhakara", "Rashmi N",
+                 "Xavier Louis D'souza", "Vidya Balakrishnan", "Nagarathna L"):
+        assert name in everyone
+    assert not fake.gemini_calls and not fake.llama_calls
+
+
+def test_hod_names_reach_the_model_fact_sheet():
+    from noah import knowledge
+    import global_setup
+    sheet = knowledge.facts_text()
+    assert "Heads of Department (HOD)" in sheet and "Mathematics - Glory Deepa Dominic" in sheet
+    assert any(c["key"] == "heads_of_department" for c in global_setup.CHUNKS)
+
+
 def test_category_fee_lists_every_substream(fake):
     r = ask("commerce fees please")
     assert "CAMS" in r.answer and "CAME" in r.answer and "90,000" in r.answer

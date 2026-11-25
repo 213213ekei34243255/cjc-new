@@ -126,6 +126,8 @@ def facts_text(store=None):
         f"Access: {', '.join(DATA.get('location', {}).get('access', []))}.\n"
         "- Classes for 1st and 2nd PUC have started for the current year.\n"
         f"- Departments: {', '.join(DATA.get('departments', []))}.\n"
+        "- Heads of Department (HOD): " + "; ".join(
+            f"{dept} - {name}" for dept, name in DATA.get("leadership", {}).get("heads_of_department", {}).items()) + ".\n"
         f"- Campus rules: {', '.join(DATA.get('rules_culture', []))}.\n"
         f"- Extras: {', '.join(DATA.get('student_life', {}).get('extras', []))}."
     )

@@ -267,6 +267,31 @@ def handle_fee_query(q):
     return None
 
 
+_HOD_WORDS = re.compile(r"\b(hods?|h\.o\.d|heads? of (the )?(department|dept)s?|department heads?|dept\.? heads?)\b", re.I)
+# Subject words -> the department key in veronica_memory.json (leadership.heads_of_department).
+_HOD_SUBJECTS = [
+    (r"physics|electronics|computer[\s-]?science|\bcs\b", "Physics / Electronics / Computer Science"),
+    (r"chemistry", "Chemistry"),
+    (r"\bmaths?\b|mathematics", "Mathematics"),
+    (r"biology|\bbio\b", "Biology"),
+    (r"commerce|accountancy|accounts|business studies", "Commerce"),
+    (r"social sciences?|history|sociology|political science", "Social Sciences"),
+    (r"english", "English"),
+    (r"languages?|kannada|hindi|sanskrit|french|tamil|malayalam", "Languages"),
+]
+
+
+def handle_hod_query(ql, hods):
+    """Heads of department come straight from the memory file, so a name is never improvised."""
+    if not hods or not _HOD_WORDS.search(ql):
+        return None
+    for pattern, dept in _HOD_SUBJECTS:
+        if dept in hods and re.search(pattern, ql):
+            return Reply(f"The Head of the Department of {dept} is {hods[dept]}.", intent="leadership", translate=True)
+    listing = "; ".join(f"{dept}: {name}" for dept, name in hods.items())
+    return Reply(f"Here are our Heads of Department. {listing}.", intent="leadership", translate=True)
+
+
 def handle_misc(q):
     ql = q.lower()
     data = knowledge.DATA
@@ -284,6 +309,9 @@ def handle_misc(q):
                          intent="hostel", translate=True)
         return Reply(hostel + ".", intent="hostel", translate=True)
     lead = data.get("leadership", {})
+    hod_reply = handle_hod_query(ql, lead.get("heads_of_department", {}))
+    if hod_reply:
+        return hod_reply
     if re.search(r"\bvice[\s-]?principal\b", ql):
         return Reply(f"Our Vice Principal is {lead.get('vice_principal')}.", intent="leadership", translate=True)
     if re.search(r"\bprincipal\b", ql):

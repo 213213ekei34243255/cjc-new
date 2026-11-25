@@ -43,8 +43,19 @@
   },
   "privacy": "Chat messages are stored for a limited time (90 days by default) and can be read by authorised college staff to improve answers. Counselling and wellness check-ins are not stored.",
   "leadership": {
-    "principal": "Fr. Abin",
-    "vice_principal": "Fr. Bijo George"
+    "principal": "Fr. Abin CMI",
+    "vice_principal": "Fr. Bijo George",
+    "heads_of_department": {
+      "Physics / Electronics / Computer Science": "S Priya",
+      "Chemistry": "Sherlin Kennedy",
+      "Mathematics": "Glory Deepa Dominic",
+      "Biology": "G Shubhakara",
+      "Commerce": "Rashmi N",
+      "Social Sciences": "Xavier Louis D'souza",
+      "English": "Vidya Balakrishnan",
+      "Languages": "Nagarathna L"
+    },
+    "heads_of_department_source": "https://www.christjuniorcollege.in/faculty.php"
   },
     "mid_term_examination_timetable": {
       "title": "Mid-Term Examination Timetable",

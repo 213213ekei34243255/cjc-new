@@ -180,6 +180,13 @@ def build_policy_chunks(data: dict) -> list[dict]:
         "text": f"Principal: {lead.get('principal', '')}. Vice Principal: {lead.get('vice_principal', '')}.",
         "topic": "leadership", "key": "leadership",
     })
+    hods = lead.get("heads_of_department", {})
+    if hods:
+        chunks.append({
+            "text": "Heads of Department (HOD) at Christ Junior College: "
+                    + "; ".join(f"{dept} - {name}" for dept, name in hods.items()) + ".",
+            "topic": "leadership", "key": "heads_of_department",
+        })
 
     for key, val in data.get("definitions", {}).items():
         if key.endswith("_full"):
