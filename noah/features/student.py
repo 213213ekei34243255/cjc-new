@@ -5,6 +5,7 @@ and not connected). Staff issue access codes from the staff panel inside the wid
 Student Zone for one class and can be revoked at any time.
 """
 
+import re
 from datetime import datetime
 
 from .. import auth, knowledge
@@ -26,34 +27,55 @@ def _parse_day(text):
         return None
 
 
+_CLASSES = (("I PUC", re.compile(r"(?<![a-z0-9])(i|1|1st|first)\s*-?\s*puc\b", re.I)),
+            ("II PUC", re.compile(r"(?<![a-z0-9])(ii|2|2nd|second)\s*-?\s*puc\b", re.I)))
+
+
+def class_of(text):
+    """'I PUC' or 'II PUC' from labels like 'I_PUC', '1st PUC' or 'II PUC PCMB 2026-27'; '' when unclear."""
+    text = str(text or "").replace("_", " ")
+    hits = [name for name, rx in _CLASSES if rx.search(text)]
+    return hits[0] if len(hits) == 1 else ""
+
+
 def all_subjects(tt):
     seen = []
-    for day in tt.get("schedule", []):
-        for s in day.get("subjects", []):
+    for row in knowledge.normalise_timetable(tt).get("schedule", []):
+        for s in row["subjects"]:
             if s["name"] not in seen:
                 seen.append(s["name"])
     return sorted(seen)
 
 
-def exam_plan(tt, subjects, now=None):
-    """Personal exam list for the chosen subjects, with the next exam and days left."""
+def exam_plan(tt, subjects, now=None, course=""):
+    """Personal exam list for the chosen subjects, one row per sitting, with the next exam and days left.
+    `course` is the student's access-code class/label: when it names I PUC or II PUC, papers set for the
+    other class are left out (papers with no class named are always shown)."""
+    tt = knowledge.normalise_timetable(tt)
     now = now or datetime.now(events.IST)
     today = now.date()
     chosen = {s.lower() for s in (subjects or [])}
-    rows, next_exam = [], None
-    for day in tt.get("schedule", []):
-        d = _parse_day(day.get("date"))
+    mine_class = class_of(course)
+    exam_dates = {r["date"] for r in tt.get("schedule", []) if r["subjects"]}
+    rows, next_exam, marked = [], None, set()
+    for row in tt.get("schedule", []):
+        d = _parse_day(row["date"])
         if not d:
             continue
-        if not day.get("subjects"):
-            rows.append({"date": d.isoformat(), "day": day.get("day", ""), "holiday": day.get("event", "Holiday"),
+        if not row["subjects"]:
+            if row["date"] in exam_dates or row["date"] in marked:
+                continue                                  # e.g. "No Test" in the afternoon of an exam day
+            marked.add(row["date"])
+            rows.append({"date": d.isoformat(), "day": row["day"], "session": "", "holiday": row["event"] or knowledge.NO_EXAM,
                          "subjects": [], "timing": "", "days_left": (d - today).days})
             continue
-        mine = [s for s in day["subjects"] if not chosen or s["name"].lower() in chosen]
+        mine = [s for s in row["subjects"]
+                if (not chosen or s["name"].lower() in chosen)
+                and (not mine_class or class_of(s["class"]) in ("", mine_class))]
         if not mine:
             continue
-        item = {"date": d.isoformat(), "day": day.get("day", ""), "subjects": mine,
-                "timing": day.get("timing", tt.get("exam_timing", "")), "holiday": None, "days_left": (d - today).days}
+        item = {"date": d.isoformat(), "day": row["day"], "session": row["session"], "subjects": mine,
+                "timing": row["timing"], "holiday": None, "days_left": (d - today).days}
         rows.append(item)
         if item["days_left"] >= 0 and next_exam is None:
             next_exam = item
@@ -66,8 +88,8 @@ def exam_plan(tt, subjects, now=None):
     }
 
 
-def timetable_for(store):
-    return knowledge.get_timetable(store)
+def timetable_for(store, raw=False):
+    return knowledge.get_timetable(store, raw=raw)
 
 
 def validate_timetable(obj):
@@ -77,10 +99,11 @@ def validate_timetable(obj):
     for day in obj["schedule"]:
         if not isinstance(day, dict) or not _parse_day(day.get("date")):
             raise ValueError("every day needs a date like 28.09.2026")
-        for s in day.get("subjects", []) or []:
-            if not isinstance(s, dict) or not s.get("name"):
-                raise ValueError("every subject needs a name")
+    flat = knowledge.normalise_timetable(obj, strict=True)
+    if not any(r["subjects"] for r in flat["schedule"]):
+        raise ValueError("no exam subjects found. List each day's papers under \"subjects\", or inside sessions "
+                         "such as \"morning_session\": {\"subjects\": [...]} or {\"I_PUC\": [...], \"II_PUC\": [...]}")
     return {k: obj.get(k, "") for k in ("title", "academic_year", "term", "course", "exam_timing")} | {"schedule": obj["schedule"]}
 
 
-__all__ = ["login", "exam_plan", "all_subjects", "timetable_for", "validate_timetable", "StoreError"]
+__all__ = ["login", "exam_plan", "all_subjects", "class_of", "timetable_for", "validate_timetable", "StoreError"]

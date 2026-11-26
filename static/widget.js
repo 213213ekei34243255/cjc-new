@@ -23,7 +23,7 @@
     /* ============================================================================================
      * 1. Small utilities
      * ========================================================================================== */
-    var VERSION = '2026-11-03.10';
+    var VERSION = '2026-11-26.1';
     var LS = {
       get: function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
       set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
@@ -1368,14 +1368,14 @@
           if (d.next) {
             var n = d.next;
             box.appendChild(h('div', { class: 'nw-hero' }, h('div', { class: 'n' }, n.days_left === 0 ? 'Today' : n.days_left), h('div', {}, h('b', {}, n.days_left === 0 ? 'Your next exam is today' : (n.days_left === 1 ? 'day to your next exam' : 'days to your next exam')),
-              h('div', {}, n.subjects.map(function (s) { return s.name; }).join(', ')), h('small', {}, prettyDate(n.date) + ', ' + n.timing))));
+              h('div', {}, n.subjects.map(function (s) { return s.name; }).join(', ')), h('small', {}, prettyDate(n.date) + (n.session ? ', ' + n.session : '') + (n.timing ? ', ' + n.timing : '')))));
           } else if (d.finished) box.appendChild(h('div', { class: 'nw-alert' }, icon('info', 16), h('span', {}, 'All exams in this timetable are over. The next timetable will appear here when the college publishes it.')));
           else if (!d.rows.length) box.appendChild(h('div', { class: 'nw-note' }, 'No exams found for the subjects you chose.'));
           d.rows.forEach(function (row, k) {
             var dt = new Date(row.date + 'T00:00:00');
-            var cls = 'nw-exam' + (row.holiday ? ' hol' : '') + (d.next && d.next.date === row.date ? ' next' : '') + (row.days_left < 0 ? ' past' : '');
+            var cls = 'nw-exam' + (row.holiday ? ' hol' : '') + (d.next && d.next.date === row.date && d.next.timing === row.timing ? ' next' : '') + (row.days_left < 0 ? ' past' : '');
             box.appendChild(h('div', { class: cls, style: 'animation-delay:' + (k * 40) + 'ms' }, h('div', { class: 'nw-date' }, h('b', {}, dt.getDate()), h('small', {}, dt.toLocaleDateString('en-IN', { month: 'short' }))),
-              h('div', {}, row.holiday ? h('b', {}, row.holiday) : row.subjects.map(function (s) { return h('div', {}, h('b', {}, s.name), h('small', { style: 'color:var(--muted)' }, ' code ' + s.code)); }), h('small', { style: 'color:var(--muted)' }, row.day + (row.timing ? ', ' + row.timing : '')))));
+              h('div', {}, row.holiday ? h('b', {}, row.holiday) : row.subjects.map(function (s) { return h('div', {}, h('b', {}, s.name), h('small', { style: 'color:var(--muted)' }, (s.code ? ' code ' + s.code : '') + (s['class'] ? (s.code ? ', ' : ' ') + s['class'] : ''))); }), h('small', { style: 'color:var(--muted)' }, row.day + (row.session ? ', ' + row.session : '') + (row.timing ? ', ' + row.timing : '')))));
           });
           var upcoming = d.rows.filter(function (r) { return r.subjects.length && r.days_left >= 0; });
           if (upcoming.length) box.appendChild(h('button', { class: 'nw-btn block', style: 'margin-top:8px', onclick: function () {
@@ -1637,7 +1637,7 @@
       function timetable() {
         get('/api/staff/timetable', function (d) {
           var ta = h('textarea', { class: 'nw-f', style: 'min-height:260px;font-family:ui-monospace,Consolas,monospace;font-size:12px' }); ta.value = JSON.stringify(d.timetable, null, 2);
-          put(clear(pane), h('div', { class: 'nw-note' }, 'Students see this in the Student Zone and Noah answers exam questions from it. Currently: ' + (d.custom ? 'your custom timetable' : 'the bundled default') + '. Dates look like 28.09.2026.'), ta,
+          put(clear(pane), h('div', { class: 'nw-note' }, 'Students see this in the Student Zone and Noah answers exam questions from it. Currently: ' + (d.custom ? 'your custom timetable' : 'the bundled default') + '. Dates look like 28.09.2026. A day can list its papers under "subjects", or split them into sessions ("morning_session", "afternoon_session") and classes ("I_PUC", "II_PUC"). A session with no papers can say "event": "No Test".'), ta,
             h('div', { class: 'nw-row2' }, h('button', { class: 'nw-btn', onclick: function () { var obj; try { obj = JSON.parse(ta.value); } catch (e) { return toast('That is not valid JSON'); } mutate('PUT', '/api/staff/timetable', { timetable: obj }, function () { toast('Timetable saved'); draw(); }); } }, 'Save timetable'),
               d.custom ? h('button', { class: 'nw-btn ghost', onclick: function () { mutate('DELETE', '/api/staff/timetable', undefined, function () { toast('Reset to default'); draw(); }); } }, 'Reset to default') : null));
         });

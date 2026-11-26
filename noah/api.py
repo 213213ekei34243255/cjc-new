@@ -279,7 +279,9 @@ def student_login():
 @store_guard
 def student_exams():
     subjects = [s for s in request.args.get("subjects", "").split(",") if s][:12]
-    return jsonify(student.exam_plan(student.timetable_for(get_store()), subjects))
+    claims = request.student
+    klass = student.class_of(claims.get("course")) or student.class_of(claims.get("label"))
+    return jsonify(student.exam_plan(student.timetable_for(get_store()), subjects, course=klass))
 
 
 @api_bp.get("/study/subjects")

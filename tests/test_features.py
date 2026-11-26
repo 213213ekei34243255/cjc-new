@@ -314,6 +314,58 @@ def test_timetable_validation_and_staff_override(fresh):
     assert "01.03.2027" in knowledge.facts_text(fresh)
 
 
+# A real staff paste (December 2026 second test): papers split into morning/afternoon sessions and by class.
+SESSIONS_TT = {
+    "title": "I PUC & II PUC Second Test", "term": "December 2026", "course": "I PUC & II PUC",
+    "exam_timing": {"morning_session": "9:30 AM to 11:00 AM", "afternoon_session": "12:30 PM to 2:00 PM"},
+    "schedule": [
+        {"date": "10.12.2026", "day": "Thursday",
+         "morning_session": {"I_PUC": [{"code": "01", "name": "Kannada"}, {"code": "03", "name": "Hindi"}],
+                             "II_PUC": [{"code": "02", "name": "English"}]},
+         "afternoon_session": {"subjects": [{"code": "22", "name": "Economics"}, {"code": "41", "name": "Computer Science"}]}},
+        {"date": "11.12.2026", "day": "Friday",
+         "morning_session": {"I_PUC": [{"code": "02", "name": "English"}], "II_PUC": [{"code": "01", "name": "Kannada"}]},
+         "afternoon_session": {"event": "No Test"}},
+        {"date": "14.12.2026", "day": "Monday",
+         "morning_session": {"subjects": [{"code": "34", "name": "Chemistry"}]},
+         "afternoon_session": {"subjects": [{"code": "35", "name": "Mathematics"}]}},
+    ],
+}
+
+
+def test_session_timetable_is_read_as_exams_not_holidays(fresh):
+    fresh.kv_set("timetable", student.validate_timetable(SESSIONS_TT))
+    text = knowledge.timetable_text(knowledge.get_timetable(fresh))
+    assert "Holiday" not in text
+    assert "10.12.2026 Thursday, Morning session (9:30 AM to 11:00 AM): I PUC: Kannada (code 01), Hindi (code 03); II PUC: English (code 02)" in text
+    assert "10.12.2026 Thursday, Afternoon session (12:30 PM to 2:00 PM): Economics (code 22), Computer Science (code 41)" in text
+    assert "11.12.2026 Friday, Afternoon session: No Test" in text
+    assert "Mathematics (code 35)" in knowledge.facts_text(fresh)
+    assert knowledge.get_timetable(fresh, raw=True)["schedule"][0]["morning_session"]  # staff edit what they pasted
+
+
+def test_session_timetable_planner_by_sitting_and_class():
+    now = datetime(2026, 11, 26, 9, 0, tzinfo=IST)
+    both = student.exam_plan(SESSIONS_TT, ["English"], now)
+    assert [(r["date"], r["subjects"][0]["class"]) for r in both["rows"]] == [("2026-12-10", "II PUC"), ("2026-12-11", "I PUC")]
+    first = student.exam_plan(SESSIONS_TT, ["English"], now, course="I PUC")
+    assert [r["date"] for r in first["rows"]] == ["2026-12-11"] and first["next"]["timing"] == "9:30 AM to 11:00 AM"
+    maths = student.exam_plan(SESSIONS_TT, ["Mathematics", "Chemistry"], now, course="II PUC")
+    assert [(r["date"], r["session"]) for r in maths["rows"]] == [("2026-12-14", "Morning"), ("2026-12-14", "Afternoon")]
+    assert maths["rows"][1]["timing"] == "12:30 PM to 2:00 PM" and not any(r["holiday"] for r in maths["rows"])
+    assert "Computer Science" in student.all_subjects(SESSIONS_TT)
+
+
+def test_class_names_and_unreadable_timetables():
+    labels = ("I_PUC", "1st PUC", "II PUC PCMB 2026-27", "I PUC & II PUC", "PCMB")
+    assert [student.class_of(c) for c in labels] == ["I PUC", "I PUC", "II PUC", "", ""]
+    with pytest.raises(ValueError, match="no exam subjects"):
+        student.validate_timetable({"schedule": [{"date": "10.12.2026", "morning_session": {"event": "No Test"}}]})
+    with pytest.raises(ValueError, match="needs a name"):
+        student.validate_timetable({"schedule": [{"date": "10.12.2026", "morning_session": {"I_PUC": [{"code": "01"}]}}]})
+    assert knowledge.timetable_text({"schedule": [{"date": "05.01.2027", "day": "Tuesday"}]}) == "05.01.2027 Tuesday: No exam"
+
+
 # ---- 12. study -------------------------------------------------------------------------------------------------------------------------------
 def test_quiz_is_validated_and_malformed_questions_dropped(fake):
     q = study.make_quiz("Physics", "Newton's laws", "easy", 5)

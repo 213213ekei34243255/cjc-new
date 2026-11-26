@@ -198,7 +198,7 @@ def delete_event(event_id):
 @staff_required
 def get_timetable():
     store = get_store()
-    return jsonify({"timetable": student.timetable_for(store), "custom": bool(store.kv_get("timetable"))})
+    return jsonify({"timetable": student.timetable_for(store, raw=True), "custom": bool(store.kv_get("timetable"))})
 
 
 @staff_bp.put("/timetable")

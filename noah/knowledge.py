@@ -69,26 +69,127 @@ def cutoff_table():
 
 # ------------------------------------------------------------------------------------------
 # Timetable (staff can replace it from the widget; the bundled one is the default)
+#
+# Staff paste timetables in two shapes, and both must read the same way:
+#   flat:      {"date": ..., "subjects": [...], "timing": ...}                 (one sitting a day)
+#   sessions:  {"date": ..., "morning_session": {"I_PUC": [...], "II_PUC": [...]},
+#               "afternoon_session": {"subjects": [...]}  or  {"event": "No Test"}}
+# normalise_timetable() turns either shape into one entry per sitting:
+#   {"date", "day", "session", "timing", "subjects": [{"name", "code", "class"}], "event"}
+# A day with no subjects and no event is "No exam": it is never assumed to be a holiday.
 # ------------------------------------------------------------------------------------------
-def get_timetable(store=None):
+NO_EXAM = "No exam"
+_SESSION_KEY = re.compile(r"session|sitting|shift|slot", re.I)
+_DAY_FIELDS = {"date", "day", "timing", "event", "subjects", "session", "note", "notes"}
+
+
+def _label(key):
+    return re.sub(r"[_\s]+", " ", str(key)).strip()
+
+
+def _session_label(key):
+    return _label(_SESSION_KEY.sub("", str(key))).title() or _label(key).title()
+
+
+def _subject(s, klass, strict):
+    if not isinstance(s, dict) or not str(s.get("name", "")).strip():
+        if strict:
+            raise ValueError("every subject needs a name")
+        return None
+    return {"name": str(s["name"]).strip(), "code": str(s.get("code", "")).strip(), "class": klass}
+
+
+def _block_subjects(block, strict):
+    """Subjects listed plainly ('subjects') and per class (any other list of objects, e.g. 'I_PUC')."""
+    found = [_subject(s, str(s.get("class", "")) if isinstance(s, dict) else "", strict)
+             for s in (block.get("subjects") or [])]
+    for key, val in block.items():
+        if key in _DAY_FIELDS or _SESSION_KEY.search(key) or not isinstance(val, list):
+            continue
+        if not any(isinstance(s, dict) for s in val):
+            continue                                    # a list of plain notes, not subjects
+        found.extend(_subject(s, _label(key), strict) for s in val)
+    return [s for s in found if s]
+
+
+def _sitting_timing(tt, day, key, block):
+    if block.get("timing"):
+        return str(block["timing"])
+    if not key and day.get("timing"):
+        return str(day["timing"])
+    et = tt.get("exam_timing")
+    if isinstance(et, dict):
+        if not key:
+            return ""
+        return str(et.get(key) or et.get(_session_label(key).lower()) or et.get(_session_label(key)) or "")
+    return str(et or "")
+
+
+def _exam_timing_text(et):
+    if isinstance(et, dict):
+        return "; ".join(f"{_session_label(k)} {v}" for k, v in et.items() if v)
+    return str(et or "")
+
+
+def normalise_timetable(tt, strict=False):
+    """One entry per sitting, whatever shape staff pasted. strict=True (on save) rejects nameless subjects;
+    otherwise they are skipped, so a bad stored timetable can never break Noah's answers."""
+    if not isinstance(tt, dict) or not isinstance(tt.get("schedule"), list):
+        return tt if isinstance(tt, dict) else {}
+    rows = []
+    for day in tt["schedule"]:
+        if not isinstance(day, dict):
+            continue
+        base = {"date": str(day.get("date", "")), "day": str(day.get("day", ""))}
+        sessions = [(k, v) for k, v in day.items() if isinstance(v, dict) and _SESSION_KEY.search(k)]
+        top = _block_subjects(day, strict)
+        blocks = ([("", day, top)] if top or not sessions else []) + [(k, b, _block_subjects(b, strict)) for k, b in sessions]
+        out = []
+        for key, block, subs in blocks:
+            event = str(block.get("event") or "").strip()
+            if not subs and not event:
+                continue
+            out.append({**base, "session": str(block.get("session") or (_session_label(key) if key else "")),
+                        "timing": _sitting_timing(tt, day, key, block) if subs else "",
+                        "subjects": subs, "event": "" if subs else event})
+        if not out:
+            out.append({**base, "session": "", "timing": "", "subjects": [], "event": str(day.get("event") or NO_EXAM)})
+        rows.extend(out)
+    return {**{k: v for k, v in tt.items() if k != "schedule"},
+            "exam_timing": _exam_timing_text(tt.get("exam_timing")), "schedule": rows}
+
+
+def get_timetable(store=None, raw=False):
+    """The timetable in sittings (see above). raw=True returns it exactly as staff saved it, for editing."""
+    tt = DATA.get("mid_term_examination_timetable") or {}
     if store is not None:
         try:
             custom = store.kv_get("timetable")
             if isinstance(custom, dict) and custom.get("schedule"):
-                return custom
+                tt = custom
         except StoreError:
             pass
-    return DATA.get("mid_term_examination_timetable") or {}
+    return tt if raw else normalise_timetable(tt)
+
+
+def _subjects_text(subs):
+    groups = {}
+    for s in subs:
+        groups.setdefault(s.get("class", ""), []).append(f"{s['name']} (code {s['code']})" if s.get("code") else s["name"])
+    return "; ".join((f"{klass}: " if klass else "") + ", ".join(names) for klass, names in groups.items())
 
 
 def timetable_text(tt):
     lines = []
-    for day in tt.get("schedule", []):
-        if day.get("subjects"):
-            subs = ", ".join(f"{s['name']} (code {s['code']})" for s in day["subjects"])
-            lines.append(f"{day['date']} {day['day']}: {subs}, {day.get('timing', tt.get('exam_timing', ''))}")
+    for row in normalise_timetable(tt).get("schedule", []):
+        when = f"{row['date']} {row['day']}"
+        if row["session"]:
+            when += f", {row['session']} session" + (f" ({row['timing']})" if row["subjects"] and row["timing"] else "")
+        if row["subjects"]:
+            lines.append(f"{when}: {_subjects_text(row['subjects'])}"
+                         + (f", {row['timing']}" if row["timing"] and not row["session"] else ""))
         else:
-            lines.append(f"{day['date']} {day['day']}: {day.get('event', 'Holiday')}")
+            lines.append(f"{when}: {row['event']}")
     return "\n".join(lines)
 
 

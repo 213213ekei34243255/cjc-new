@@ -250,6 +250,23 @@ def test_staff_can_set_event_dates_and_replace_the_timetable(client, fake, staff
     assert client.get("/api/staff/timetable", headers=staff_headers).json["custom"] is False
 
 
+def test_session_timetable_through_staff_and_the_student_zone(client, fake, staff_headers):
+    tt = {"title": "Second Test", "exam_timing": {"morning_session": "9:30 AM to 11:00 AM"}, "schedule": [
+        {"date": "10.12.2030", "day": "Tuesday", "morning_session": {"I_PUC": [{"code": "01", "name": "Kannada"}], "II_PUC": [{"code": "02", "name": "English"}]}},
+        {"date": "11.12.2030", "day": "Wednesday", "morning_session": {"I_PUC": [{"code": "02", "name": "English"}], "II_PUC": [{"code": "01", "name": "Kannada"}]}}]}
+    assert client.put("/api/staff/timetable", json={"timetable": tt}, headers=staff_headers).status_code == 200
+    saved = client.get("/api/staff/timetable", headers=staff_headers).json["timetable"]
+    assert "morning_session" in saved["schedule"][0]                                     # the editor shows what staff pasted
+    bad = {"schedule": [{"date": "10.12.2030", "morning_session": {"event": "No Test"}}]}
+    res = client.put("/api/staff/timetable", json={"timetable": bad}, headers=staff_headers)
+    assert res.status_code == 400 and "no exam subjects" in res.json["error"]
+
+    code = post(client, "/api/staff/student-codes", {"label": "Second year Science", "course": "II PUC", "days": 30}, staff_headers).json["code"]
+    h = {"X-Student-Token": post(client, "/api/student/login", {"code": code}).json["token"]}
+    plan = client.get("/api/student/exams?subjects=English", headers=h).json
+    assert [(r["date"], r["session"], r["timing"]) for r in plan["rows"]] == [("2030-12-10", "Morning", "9:30 AM to 11:00 AM")]
+
+
 # ---- public data endpoints -------------------------------------------------------------------------------------------------------------------------
 def test_data_endpoints(client):
     q = client.get("/api/advisor/questions").json
